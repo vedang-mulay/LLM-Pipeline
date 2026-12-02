@@ -1,8 +1,17 @@
 
-text3 = "The tokenization algorithm reads the corpus, and the corpus rewards the algorithm with repetition. Repetition is the foundation of compression: when the algorithm encounters the same characters again and again, it merges the characters into larger and larger units. Consider the words internationalization, internationally, and international; the algorithm should discover that international is a reusable unit, and that internationalization is simply international plus a suffix. Likewise, misunderstanding, understanding, and understandable share the unit understand, while characterization, characteristically, and uncharacteristic share the unit character. Short words such as the, and, of, and that appear constantly, so the algorithm should merge the short words early; long words such as electroencephalography, counterrevolutionary, and incomprehensibility appear rarely, so the algorithm should split the long words into smaller, reusable pieces. A good tokenization of this corpus therefore produces few tokens for the repeated words and several tokens for the rare words, and a good tokenization of the corpus can always be reversed to recover the corpus exactly."
+## TODO: split into words that include a space or end-word symbol
+## Best to do this with a regex pattern
+
+import re
+
+re_ = r"[\w]+\b\s|[\w]+[.,!?;:]"
+
+text = "The tokenization algorithm reads the corpus, and the corpus rewards the algorithm with repetition. Repetition is the foundation of compression: when the algorithm encounters the same characters again and again, it merges the characters into larger and larger units. Consider the words internationalization, internationally, and international; the algorithm should discover that international is a reusable unit, and that internationalization is simply international plus a suffix. Likewise, misunderstanding, understanding, and understandable share the unit understand, while characterization, characteristically, and uncharacteristic share the unit character. Short words such as the, and, of, and that appear constantly, so the algorithm should merge the short words early; long words such as electroencephalography, counterrevolutionary, and incomprehensibility appear rarely, so the algorithm should split the long words into smaller, reusable pieces. A good tokenization of this corpus therefore produces few tokens for the repeated words and several tokens for the rare words, and a good tokenization of the corpus can always be reversed to recover the corpus exactly."
 vocab_size = 50000
 
-text_word_tokens = text3.split(" ")
+# text_word_tokens = text3.split(" ")
+text_word_tokens = re.findall(re_,text)
+
 word_token_freq = {}
 
 def replace_with_sub(text, sub, indices, rep_sub):
@@ -123,4 +132,4 @@ print(f"after loop decoded vocab {vocab}")
 
 for k,v in vocab.items():
     
-    print(f"k is {k}, v is {v}, decoded v is {full_decode_from_list(list(v))}")
+    print(f"k is {k}, v is {v}, decoded v is '{full_decode_from_list(list(v))}'")
