@@ -2,15 +2,15 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-
+from Config_Test import Config
 
 
 class RMS_Norm_Test(nn.Module):
-    def __init__(self,d,eps=1e-6):
+    def __init__(self,cfg):
         super().__init__()
-        self.d = d
-        self.eps = eps
-        self.gain = nn.Parameter(torch.ones(d,dtype=torch.float32))
+        self.d = cfg.d
+        self.eps = cfg.eps
+        self.gain = nn.Parameter(torch.ones(cfg.d,dtype=torch.float32))
 
     def forward(self,x):
         x = x.float()

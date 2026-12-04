@@ -5,7 +5,7 @@ import torch.nn.functional as F
 from Config_Test import Config
 
 class MLP(nn.Module):
-    def __init__(self,cfg = Config):
+    def __init__(self,cfg: Config):
         super().__init__()
         self.d, self.hidden = cfg.d, cfg.ff_hidden
         self.gate_proj = nn.Linear(self.d, self.hidden, bias=False)
