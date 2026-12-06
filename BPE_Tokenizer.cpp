@@ -20,6 +20,20 @@ struct Merge {
     std::uint32_t v {};
 };
 
+std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges) {
+    for (int i = 0; i < v.size();i++){
+        for(auto it = merges.rbegin(); it != merges.rend(); ++it){
+            if ((*it).v == v[i]){
+                v[i] = (*it).k1;
+                v.insert(v.begin() + i + 1,(*it).k2);
+            }
+        }
+    }
+
+    return v;
+
+}
+
 int main(){
     addBOS();
 
@@ -31,6 +45,10 @@ int main(){
     int counter {0};
     int vocab_size {50000};
     std::vector<std::string> vocab {};
+    std::vector<std::vector<std::uint32_t>> vocab_ids {};
+
+
+    std::vector<std::string> vocab_str {};
     // std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> merges {};
     std::vector<Merge> merges {};
     std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
@@ -53,9 +71,11 @@ int main(){
         }
     }
 
-    int next_token_id {256};
+    std::uint32_t next_token_id {256};
     while (vocab.size() < vocab_size) {
-        std::map<std::string, int> subword_freq {};
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> subword_freqs {};
+        int max_subword_freqs {0};
+        std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
         counter += 1;
         if (counter > 10000){
             break;
@@ -83,6 +103,40 @@ int main(){
                 }
 
             }
+
+            for (int j = 0; j < ids.size(); j++){
+                if (j + 1 < ids.size()){
+
+                    std::pair<uint32_t,uint32_t> sw {ids[j],ids[j+1]};
+                    
+                    subword_freqs[sw] += value;
+                    if (subword_freqs[sw] > max_subword_freqs) {
+                        max_subword_freqs = subword_freqs[sw];
+                        max_subword_freqs_key = sw;
+                    }
+                }
+            }
+
+            if (max_subword_freqs == 0){
+                continue;
+            } else if (max_subword_freqs == 1){
+                break;
+            } else {
+                merges.push_back({max_subword_freqs_key.first,max_subword_freqs_key.second,next_token_id});
+                unmerges[next_token_id] = max_subword_freqs_key;
+                
+                std::vector<std::uint32_t> v_decoded = decode(ids,merges);
+
+                vocab_ids.push_back(v_decoded);
+
+                // std::string v_decoded_str = v_decoded;
+
+                std::string v_decoded_str(v_decoded.begin(),v_decoded.end());
+
+                vocab_str.push_back(v_decoded_str);
+                next_token_id += 1;
+            }
+            
 
 
         }
