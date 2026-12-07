@@ -1,7 +1,9 @@
 #include <iostream>
 #include <string>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
-
+namespace py = pybind11;
 
 class Deduplicator {
     public:
@@ -31,4 +33,10 @@ class Deduplicator {
 
 
 };
+
+PYBIND11_MODULE(deduplication, m) {
+    py::class_<Deduplicator>(m, "Deduplicator")
+        .def(py::init<>())
+        .def("get_batch_bool", &Deduplicator::get_batch_bool);
+}
 
