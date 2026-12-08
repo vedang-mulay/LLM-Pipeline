@@ -19,16 +19,16 @@ class BPE_Tokenizer {
         int vocab_size {50000};
         std::vector<std::string> vocab {};
         std::vector<std::vector<std::uint32_t>> vocab_ids {};
-
-
-        std::vector<std::string> vocab_str {};
-        std::vector<Merge> merges {};
-        std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
         struct Merge {
             std::uint32_t k1 {};
             std::uint32_t k2 {};
             std::uint32_t v {};
         };
+
+        std::vector<std::string> vocab_str {};
+        std::vector<Merge> merges {};
+        std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
+
         std::pair<std::uint32_t,std::string> BOD {};
 
         std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool ins_bod) {
@@ -86,7 +86,7 @@ class BPE_Tokenizer {
 
         std::uint32_t next_token_id {256};
 
-        void train(std::strin) {
+        void train(std::string) {
 
             while (vocab.size() < vocab_size - 1) {
                 std::map<std::pair<std::uint32_t, std::uint32_t>, int> subword_freqs {};
@@ -137,7 +137,7 @@ class BPE_Tokenizer {
                         merges.push_back({max_subword_freqs_key.first,max_subword_freqs_key.second,next_token_id});
                         unmerges[next_token_id] = max_subword_freqs_key;
                         
-                        std::vector<std::uint32_t> v_decoded = decode(ids,merges);
+                        std::vector<std::uint32_t> v_decoded = decode(ids,merges,true);
 
                         vocab_ids.push_back(v_decoded);
 
@@ -159,9 +159,9 @@ class BPE_Tokenizer {
             BOD = {next_token_id,"<|BOD|>"};
 
             // std::cout << text << '\n';
-            for (int i = 0; i < vocab_str.size(); i++){
-                std::cout << "'" << vocab_str[i] << "'\n";
-            }
+            // for (int i = 0; i < vocab_str.size(); i++){
+            //     std::cout << "'" << vocab_str[i] << "'\n";
+            // }
             
         }
 
@@ -216,7 +216,7 @@ class BPE_Tokenizer {
             }
             std::cout << '\n';
             std::vector<std::uint32_t> decoded_ids{};
-            decoded_ids = decode(ids,merges);
+            decoded_ids = decode(ids,merges,true);
             std::string text_decoded {};
             for (auto id : decoded_ids){
                 text_decoded.push_back(static_cast<char>(id));
@@ -228,7 +228,7 @@ class BPE_Tokenizer {
         std::vector<std::string> batch_decode(std::vector<std::vector<std::uint32_t>> batch_ids){
             std::vector<std::string> batch_decoded_docs;
             for (const auto& ids : batch_ids){
-                batch_decoded_docs.push_back = decode_full(ids);
+                batch_decoded_docs.push_back(decode_full(ids));
             }
             return batch_decoded_docs;
         }
@@ -239,9 +239,12 @@ class BPE_Tokenizer {
 PYBIND11_MODULE(bpe_tokenizer, m) {
     py::class_<BPE_Tokenizer>(m, "BPE_Tokenizer")
         .def(py::init<>())
+        .def("create_word_token_freq", &BPE_Tokenizer::create_word_token_freq)
         .def("train", &BPE_Tokenizer::train)
         .def("encode", &BPE_Tokenizer::encode)
-        .def("decode_full", &BPE_Tokenizer::decode_full);
+        .def("decode_full", &BPE_Tokenizer::decode_full)
+        .def("batch_encode", &BPE_Tokenizer::batch_encode)
+        .def("batch_decode", &BPE_Tokenizer::batch_decode);
 }
 
 
