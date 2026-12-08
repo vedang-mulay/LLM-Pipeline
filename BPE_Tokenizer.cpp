@@ -11,20 +11,31 @@ namespace py = pybind11;
 
 class BPE_Tokenizer {
     public:
-        std::string text;
         std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
+
+        std::vector<std::string> words {};
+        std::vector<std::vector<std::uint32_t>> words_ids {};
+        int counter {0};
+        int vocab_size {50000};
+        std::vector<std::string> vocab {};
+        std::vector<std::vector<std::uint32_t>> vocab_ids {};
+
+
+        std::vector<std::string> vocab_str {};
+        std::vector<Merge> merges {};
+        std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
         struct Merge {
             std::uint32_t k1 {};
             std::uint32_t k2 {};
             std::uint32_t v {};
         };
-        
-        void addBOS(std::string text) {
-            text = "<BOS>" + text;
-        }
+        std::pair<std::uint32_t,std::string> BOD {};
 
-        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges) {
+        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool ins_bod) {
             for (int i = 0; i < v.size();i++){
+                if ((v[i] == BOD.first) && (ins_bod == false)) {
+                    continue;
+                }
                 for(auto it = merges.rbegin(); it != merges.rend(); ++it){
                     if ((*it).v == v[i]){
                         v[i] = (*it).k1;
@@ -39,17 +50,7 @@ class BPE_Tokenizer {
 
 
 
-        std::vector<std::string> words {};
-        std::vector<std::vector<std::uint32_t>> words_ids {};
-        int counter {0};
-        int vocab_size {50000};
-        std::vector<std::string> vocab {};
-        std::vector<std::vector<std::uint32_t>> vocab_ids {};
 
-
-        std::vector<std::string> vocab_str {};
-        std::vector<Merge> merges {};
-        std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
 
 
         
@@ -85,9 +86,9 @@ class BPE_Tokenizer {
 
         std::uint32_t next_token_id {256};
 
-        void train() {
+        void train(std::strin) {
 
-            while (vocab.size() < vocab_size) {
+            while (vocab.size() < vocab_size - 1) {
                 std::map<std::pair<std::uint32_t, std::uint32_t>, int> subword_freqs {};
                 int max_subword_freqs {0};
                 std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
@@ -155,7 +156,7 @@ class BPE_Tokenizer {
 
             }
 
-
+            BOD = {next_token_id,"<|BOD|>"};
 
             // std::cout << text << '\n';
             for (int i = 0; i < vocab_str.size(); i++){
@@ -164,18 +165,32 @@ class BPE_Tokenizer {
             
         }
 
-        std::vector<std::uint32_t> encode(std::string text){
-            std::vector<std::uint32_t> words_tokenized {};
-
-            for (const auto& s : words){
-                std::vector<std::uint32_t> word_ids {};
-                for (unsigned char c : s){
-                    word_ids.push_back(c);
-                }
-                words_ids.push_back(word_ids);
-                words_tokenized.insert(words_tokenized.end(),word_ids.begin(),word_ids.end());
+        std::vector<std::vector<std::uint32_t>> batch_encode(std::vector<std::string> vec_docs){
+            std::vector<std::vector<std::uint32_t>> vec_enc_docs {};
+            vec_enc_docs.reserve(vec_docs.size());
+            for (const auto& d : vec_docs){
+                vec_enc_docs.push_back(encode(d,true));
             }
+            return vec_enc_docs;
 
+        }
+
+
+        std::vector<std::uint32_t> encode(std::string text,bool add_bos){
+
+            std::vector<std::uint32_t> words_tokenized {};
+            std::vector<std::uint32_t> word_ids {};
+            if (add_bos == true){
+                word_ids.push_back(BOD.first);
+            }
+            for (unsigned char c : text){
+
+                word_ids.push_back(c);
+                
+                
+            }
+            words_ids.push_back(word_ids);
+            words_tokenized.insert(words_tokenized.end(),word_ids.begin(),word_ids.end());
 
             for (auto& m: merges){
 
@@ -208,6 +223,14 @@ class BPE_Tokenizer {
             }
             std::cout << text_decoded;
             return text_decoded;
+        }
+
+        std::vector<std::string> batch_decode(std::vector<std::vector<std::uint32_t>> batch_ids){
+            std::vector<std::string> batch_decoded_docs;
+            for (const auto& ids : batch_ids){
+                batch_decoded_docs.push_back = decode_full(ids);
+            }
+            return batch_decoded_docs;
         }
         
 };
