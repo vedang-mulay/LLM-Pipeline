@@ -12,7 +12,6 @@ namespace py = pybind11;
 class BPE_Tokenizer {
     public:
         std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
-
         std::vector<std::string> words {};
         std::vector<std::vector<std::uint32_t>> words_ids {};
         int counter {0};
@@ -28,14 +27,6 @@ class BPE_Tokenizer {
         std::vector<std::string> vocab_str {};
         std::vector<Merge> merges {};
         std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
-
-        // std::pair<std::uint32_t,std::string> BOD_TOKEN {};
-        // std::pair<std::uint32_t,std::string> SYSTEM_TOKEN {};
-        // std::pair<std::uint32_t,std::string> USER_TOKEN {};
-        // std::pair<std::uint32_t,std::string> ASSISTANT_TOKEN {};
-        // std::pair<std::uint32_t,std::string> END_TOKEN {};
-        // std::pair<std::uint32_t,std::string> PAD_TOKEN {};
-
         std::unordered_map<std::uint32_t, std::string> SPECIALS {};
 
         std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
@@ -44,7 +35,6 @@ class BPE_Tokenizer {
                 if ((it != SPECIALS.end()) && (skip_special_tokens == true)) {
                     continue;
                 }
-
                 for(auto it = merges.rbegin(); it != merges.rend(); ++it){
                     if ((*it).v == v[i]){
                         v[i] = (*it).k1;
@@ -52,17 +42,9 @@ class BPE_Tokenizer {
                     }
                 }
             }
-
             return v;
-
         }
 
-
-
-
-
-
-        
         std::map<std::string, std::uint32_t> word_token_freq {};
         void create_word_token_freq(std::vector<std::string> v_texts) {
 
@@ -87,11 +69,8 @@ class BPE_Tokenizer {
                         word_token_freq[match_str] = 1;
                     }
                 }
-
             }
-            
         }
-
 
         std::uint32_t next_token_id {256};
 
@@ -119,12 +98,9 @@ class BPE_Tokenizer {
                                         ids.erase(ids.begin() + i + 1);
                                     }
                                 }
-                                    
                             }
                         }
-
                     }
-
                     for (int j = 0; j < ids.size(); j++){
                         if (j + 1 < ids.size()){
 
@@ -155,12 +131,7 @@ class BPE_Tokenizer {
                         vocab_str.push_back(v_decoded_str);
                         next_token_id += 1;
                     }
-                    
-
-
                 }
-                
-
             }
             SPECIALS {
                     {next_token_id,"<|BOD|>"},
@@ -170,7 +141,6 @@ class BPE_Tokenizer {
                     {next_token_id+4,"<|END|>"},
                     {next_token_id+5,"<|PAD|>"}
             }
-            
         }
 
         std::vector<std::vector<std::uint32_t>> batch_encode(std::vector<std::string> vec_docs){
@@ -180,9 +150,7 @@ class BPE_Tokenizer {
                 vec_enc_docs.push_back(encode(d,true));
             }
             return vec_enc_docs;
-
         }
-
 
         std::vector<std::uint32_t> encode(std::string text,bool add_bos){
 
@@ -194,7 +162,6 @@ class BPE_Tokenizer {
             for (unsigned char c : text){
 
                 word_ids.push_back(c);
-                
                 
             }
             words_ids.push_back(word_ids);
@@ -210,10 +177,8 @@ class BPE_Tokenizer {
                                 words_tokenized.erase(words_tokenized.begin() + i + 1);
                             }
                         }
-                            
                     }
                 }
-
             }
             return words_tokenized;
         }
@@ -230,15 +195,11 @@ class BPE_Tokenizer {
                         text_decoded.append(it->second);
                         continue;
                     }
-
                 }
                 else{
-
                     if(it != SPECIALS.end()){
-                        
                         continue;
                     }
-                    
                 }
                 text_decoded.push_back(static_cast<char>(id));
             }
@@ -253,9 +214,7 @@ class BPE_Tokenizer {
             }
             return batch_decoded_docs;
         }
-        
 };
-
 
 PYBIND11_MODULE(bpe_tokenizer, m) {
     py::class_<BPE_Tokenizer>(m, "BPE_Tokenizer")
@@ -267,5 +226,3 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("batch_encode", &BPE_Tokenizer::batch_encode)
         .def("batch_decode", &BPE_Tokenizer::batch_decode);
 }
-
-
