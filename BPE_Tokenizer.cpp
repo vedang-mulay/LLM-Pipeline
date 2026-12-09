@@ -40,7 +40,8 @@ class BPE_Tokenizer {
 
         std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
             for (int i = 0; i < v.size();i++){
-                if ((v[i] == BOD_TOKEN.first || v[i] == SYSTEM_TOKEN.first|| v[i] == USER_TOKEN.first|| v[i] == ASSISTANT_TOKEN.first|| v[i] == END_TOKEN.first|| v[i] == PAD_TOKEN.first) && (skip_special_tokens == true)) {
+                auto it = SPECIALS.find(v[i]);
+                if ((it != SPECIALS.end()) && (skip_special_tokens == true)) {
                     continue;
                 }
 
