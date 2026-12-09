@@ -29,13 +29,21 @@ class BPE_Tokenizer {
         std::vector<Merge> merges {};
         std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> unmerges {};
 
-        std::pair<std::uint32_t,std::string> BOD {};
+        // std::pair<std::uint32_t,std::string> BOD_TOKEN {};
+        // std::pair<std::uint32_t,std::string> SYSTEM_TOKEN {};
+        // std::pair<std::uint32_t,std::string> USER_TOKEN {};
+        // std::pair<std::uint32_t,std::string> ASSISTANT_TOKEN {};
+        // std::pair<std::uint32_t,std::string> END_TOKEN {};
+        // std::pair<std::uint32_t,std::string> PAD_TOKEN {};
 
-        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool ins_bod) {
+        std::unordered_map<std::uint32_t, std::string> SPECIALS {};
+
+        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
             for (int i = 0; i < v.size();i++){
-                if ((v[i] == BOD.first) && (ins_bod == false)) {
+                if ((v[i] == BOD_TOKEN.first || v[i] == SYSTEM_TOKEN.first|| v[i] == USER_TOKEN.first|| v[i] == ASSISTANT_TOKEN.first|| v[i] == END_TOKEN.first|| v[i] == PAD_TOKEN.first) && (skip_special_tokens == true)) {
                     continue;
                 }
+
                 for(auto it = merges.rbegin(); it != merges.rend(); ++it){
                     if ((*it).v == v[i]){
                         v[i] = (*it).k1;
@@ -88,7 +96,7 @@ class BPE_Tokenizer {
 
         void train(std::string) {
 
-            while (vocab.size() < vocab_size - 1) {
+            while (vocab.size() < vocab_size - 6) {
                 std::map<std::pair<std::uint32_t, std::uint32_t>, int> subword_freqs {};
                 int max_subword_freqs {0};
                 std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
@@ -141,8 +149,6 @@ class BPE_Tokenizer {
 
                         vocab_ids.push_back(v_decoded);
 
-                        // std::string v_decoded_str = v_decoded;
-
                         std::string v_decoded_str(v_decoded.begin(),v_decoded.end());
 
                         vocab_str.push_back(v_decoded_str);
@@ -155,13 +161,14 @@ class BPE_Tokenizer {
                 
 
             }
-
-            BOD = {next_token_id,"<|BOD|>"};
-
-            // std::cout << text << '\n';
-            // for (int i = 0; i < vocab_str.size(); i++){
-            //     std::cout << "'" << vocab_str[i] << "'\n";
-            // }
+            SPECIALS {
+                    {next_token_id,"<|BOD|>"},
+                    {next_token_id+1,"<|SYSTEM|>"},
+                    {next_token_id+2,"<|USER|>"},
+                    {next_token_id+3,"<|ASSISTANT|>"},
+                    {next_token_id+4,"<|END|>"},
+                    {next_token_id+5,"<|PAD|>"}
+            }
             
         }
 
@@ -210,15 +217,28 @@ class BPE_Tokenizer {
             return words_tokenized;
         }
 
-        std::string decode_full(std::vector<std::uint32_t> ids){
-            for (const auto& x : ids){
-                std::cout << x << ",";
-            }
-            std::cout << '\n';
+        std::string decode_full(std::vector<std::uint32_t> ids,bool skip_special_tokens){
             std::vector<std::uint32_t> decoded_ids{};
             decoded_ids = decode(ids,merges,true);
             std::string text_decoded {};
             for (auto id : decoded_ids){
+                auto it = SPECIALS.find(id);
+                if(skip_special_tokens == false){
+                    
+                    if (it != SPECIALS.end()){
+                        text_decoded.append(it->second);
+                        continue;
+                    }
+
+                }
+                else{
+
+                    if(it != SPECIALS.end()){
+                        
+                        continue;
+                    }
+                    
+                }
                 text_decoded.push_back(static_cast<char>(id));
             }
             std::cout << text_decoded;
