@@ -1,0 +1,279 @@
+#include <iostream>
+#include <string>
+#include <regex>
+#include <vector>
+#include <map>
+#include <cstdint>
+#include <chrono>
+#include <fstream>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+namespace py = pybind11;
+
+class BPE_Tokenizer {
+    public:
+        std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
+        std::vector<std::string> words {};
+        std::vector<std::vector<std::uint32_t>> words_ids {};
+        int counter {0};
+        std::size_t vocab_size {400};
+        std::vector<std::string> vocab {};
+        std::vector<std::vector<std::uint32_t>> vocab_ids {};
+        struct Merge {
+            std::uint32_t k1 {};
+            std::uint32_t k2 {};
+            std::uint32_t v {};
+        };
+
+
+
+        std::vector<std::string> vocab_str {};
+        std::vector<Merge> merges {};
+        
+        std::unordered_map<std::uint32_t, std::string> SPECIALS {};
+
+        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
+            for (std::size_t i = 0; i < v.size();i++){
+                auto it = SPECIALS.find(v[i]);
+                if ((it != SPECIALS.end()) && (skip_special_tokens == true)) {
+                    continue;
+                }
+                for(auto it = merges.rbegin(); it != merges.rend(); ++it){
+                    if ((*it).v == v[i]){
+                        v[i] = (*it).k1;
+                        v.insert(v.begin() + i + 1,(*it).k2);
+                    }
+                }
+            }
+            return v;
+        }
+
+        struct WordStruct {
+            // std:string word_text {};
+            std::uint64_t freq {};
+            std::vector<std::uint32_t> id_seq {};
+        };
+
+        std::vector<WordStruct> Vec_Freqs {};
+
+
+
+        std::unordered_map<std::string, std::uint32_t> word_token_freq {};
+        std::unordered_map<std::string, std::uint32_t> word_token_map {};
+        void create_word_token_freq(std::vector<std::string> v_texts) {
+
+            for(std::size_t text_id = 0; text_id < v_texts.size(); text_id++){
+                std::string text {v_texts[text_id]};
+                auto words_begin = std::sregex_iterator(text.begin(),text.end(),rgx);
+                auto words_end = std::sregex_iterator();
+                
+                for (std::sregex_iterator i = words_begin; i != words_end; ++i)
+                {
+                    std::smatch match = *i;
+                    std::string match_str = match.str();
+                    
+                    // std::cout << "'" << match_str << "'" << '\n';
+                    // words.insert(words.end(),match_str);
+
+                    words.push_back(match_str);
+                    auto it = word_token_map.find(match_str);
+                    if (it != word_token_map.end()){
+                        // std::uint32_t k = it->second;
+                        // Vec_Freqs[k] = {Vec_Freqs[k].freq+1,Vec_Freqs[k].id_seq};
+                        Vec_Freqs[it->second].freq += 1;
+                    } else {
+                        std::uint32_t k = word_token_map.size();
+                        word_token_map[match_str] = k;
+
+                        std::vector<std::uint32_t> match_str_ids {};
+                        match_str_ids.reserve(match_str.size());
+                        for (const unsigned char& c:match_str){
+                            match_str_ids.push_back(c);
+                        }
+                        Vec_Freqs.push_back({1,match_str_ids});
+                    }
+                }
+            }
+        }
+
+        std::string decode_full(std::vector<std::uint32_t> ids,bool skip_special_tokens){
+            std::vector<std::uint32_t> decoded_ids{};
+            decoded_ids = decode(ids,merges,true);
+            std::string text_decoded {};
+            for (auto id : decoded_ids){
+                auto it = SPECIALS.find(id);
+                if(skip_special_tokens == false){
+                    
+                    if (it != SPECIALS.end()){
+                        text_decoded.append(it->second);
+                        continue;
+                    }
+                }
+                else{
+                    if(it != SPECIALS.end()){
+                        continue;
+                    }
+                }
+                text_decoded.push_back(static_cast<char>(id));
+            }
+            // std::cout << text_decoded;
+            return text_decoded;
+        }
+
+        std::uint32_t next_token_id {256};
+        std::vector<std::uint32_t> merge_cout {50, 100, 200, 400, 800, 1000};
+        std::uint32_t merge_counter {0};
+        void train() {
+            // auto start = std::chrono::steady_clock::now();
+            while (next_token_id < vocab_size - 6) {
+                // std::cout << "In train\n";
+                std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> subword_freqs {};
+                std::uint64_t max_subword_freqs {0};
+                std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
+                
+
+
+                for(const auto& word: Vec_Freqs){
+                    if(word.id_seq.size() < 2){
+                        continue;
+                    }
+                    for (std::size_t j = 0; j + 1 < word.id_seq.size(); j++){
+
+                        std::pair<uint32_t,uint32_t> sw {word.id_seq[j],word.id_seq[j+1]};
+                        
+                        auto& entry = subword_freqs[sw];
+                        entry += word.freq;
+                        if (entry > max_subword_freqs) {
+                            max_subword_freqs = entry;
+                            max_subword_freqs_key = sw;
+                        }
+                        else if (entry == max_subword_freqs){
+                            if(sw < max_subword_freqs_key){
+                                max_subword_freqs_key = sw;
+                            }
+                        }
+                        
+                    }
+                }
+                if (max_subword_freqs == 0){
+                    continue;
+                } else if (max_subword_freqs == 1){
+                    std::cout << "max_subword_freqs is 1\n";
+                    break;
+                } else {
+                    
+                    // std::cout << "pushing merges: " << max_subword_freqs_key.first << ", "<< max_subword_freqs_key.second << " token_id: " << next_token_id << '\n';
+                    std::ofstream out("output.txt", std::ios::app);
+                    if (!out){
+                        std::cout << "File could not be opened\n";
+                    }
+                    out << "Merge: " << max_subword_freqs_key.first << ", " << max_subword_freqs_key.second << ". Next Token Id: " << next_token_id << '\n';
+                    merges.push_back({max_subword_freqs_key.first,max_subword_freqs_key.second,next_token_id});
+                    
+                    
+                }
+
+                for (auto& word: Vec_Freqs){
+                    if(word.id_seq.size() < 2){
+                        continue;
+                    }
+                    for (std::size_t i = 0;i + 1 < word.id_seq.size(); i++){
+                        
+                        if (word.id_seq[i] == max_subword_freqs_key.first){
+                            if (word.id_seq[i+1] == max_subword_freqs_key.second){
+                                word.id_seq[i] = next_token_id;
+                                word.id_seq.erase(word.id_seq.begin() + i + 1);
+                            }
+                        }
+                    }
+
+                    
+                }
+                next_token_id += 1;
+
+            }
+            SPECIALS.insert({next_token_id,"<|BOD|>"});
+            SPECIALS.insert({next_token_id+1,"<|SYSTEM|>"});
+            SPECIALS.insert({next_token_id+2,"<|USER|>"});
+            SPECIALS.insert({next_token_id+3,"<|ASSISTANT|>"});
+            SPECIALS.insert({next_token_id+4,"<|END|>"});
+            SPECIALS.insert({next_token_id+5,"<|PAD|>"});
+            
+        }
+
+        void decode_Vec_Freqs(){
+            for(auto& v : Vec_Freqs){
+                std::cout << decode_full(v.id_seq,true) << '\n';
+            }
+        }
+
+        std::vector<std::vector<std::uint32_t>> batch_encode(std::vector<std::string> vec_docs){
+            std::vector<std::vector<std::uint32_t>> vec_enc_docs {};
+            vec_enc_docs.reserve(vec_docs.size());
+            for (const auto& d : vec_docs){
+                vec_enc_docs.push_back(encode(d,true));
+            }
+            return vec_enc_docs;
+        }
+
+        std::vector<std::uint32_t> encode(std::string text,bool add_bos){
+
+            std::vector<std::uint32_t> words_tokenized {};
+            std::vector<std::uint32_t> word_ids {};
+            if (add_bos == true){
+                std::uint32_t bod_token {};
+                for(const auto& entry : SPECIALS){
+                    if (entry.second == "<|BOD|>"){
+                        bod_token = entry.first;
+                        break;
+                    }
+                }
+                word_ids.push_back(bod_token);
+            }
+            for (unsigned char c : text){
+
+                word_ids.push_back(c);
+                
+            }
+            words_ids.push_back(word_ids);
+            words_tokenized.insert(words_tokenized.end(),word_ids.begin(),word_ids.end());
+
+            for (auto& m: merges){
+
+                for (std::size_t i = 0;i < words_tokenized.size(); i++){
+                    if (i + 1 < words_tokenized.size() ){
+                        if (words_tokenized[i] == m.k1){
+                            if (words_tokenized[i+1] == m.k2){
+                                words_tokenized[i] = m.v;
+                                words_tokenized.erase(words_tokenized.begin() + i + 1);
+                            }
+                        }
+                    }
+                }
+            }
+            return words_tokenized;
+        }
+
+
+
+        std::vector<std::string> batch_decode(std::vector<std::vector<std::uint32_t>> batch_ids){
+            std::vector<std::string> batch_decoded_docs;
+            for (const auto& ids : batch_ids){
+                batch_decoded_docs.push_back(decode_full(ids,true));
+            }
+            return batch_decoded_docs;
+        }
+};
+
+PYBIND11_MODULE(bpe_tokenizer, m) {
+    py::class_<BPE_Tokenizer>(m, "BPE_Tokenizer")
+        .def(py::init<>())
+        .def("create_word_token_freq", &BPE_Tokenizer::create_word_token_freq)
+        .def("train", &BPE_Tokenizer::train)
+        .def("encode", &BPE_Tokenizer::encode)
+        .def("decode_full", &BPE_Tokenizer::decode_full)
+        .def("batch_encode", &BPE_Tokenizer::batch_encode)
+        .def("batch_decode", &BPE_Tokenizer::batch_decode)
+        .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs);
+}
