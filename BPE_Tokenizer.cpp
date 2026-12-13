@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <chrono>
 #include <fstream>
+#include <unordered_map>
+#include <unordered_set>
+#include <stdexcept>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -121,66 +124,156 @@ class BPE_Tokenizer {
             return text_decoded;
         }
 
+
+
         std::uint32_t next_token_id {256};
         std::vector<std::uint32_t> merge_cout {50, 100, 200, 400, 800, 1000};
         std::uint32_t merge_counter {0};
+
+
+
+        std::unordered_map<std::uint64_t, std::uint64_t> pair_counts {};
+        std::unordered_map<std::uint64_t, std::unordered_set<std::size_t>> pair_index {};
+
+
+        std::uint64_t get_packed (std::uint32_t a, std::uint32_t b){
+            std::uint64_t key = (static_cast<std::uint64_t>(a) << 32) | b;
+            return key;
+        }
+
+        std::pair<std::uint32_t, std::uint32_t> unpack(std::uint64_t key){
+            std::uint32_t a = static_cast<std::uint32_t>(key >> 32);
+            std::uint32_t b = static_cast<std::uint32_t>(key);
+            return {a, b};
+        }
+
+
         void train() {
             // auto start = std::chrono::steady_clock::now();
+
+            std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> subword_freqs {};
+            // std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
+            
+            pair_counts.clear();
+            pair_index.clear();
+
+
+
+            for(std::size_t w = 0; w < Vec_Freqs.size(); w++){
+                const auto& word = Vec_Freqs[w];
+                if(word.id_seq.size() < 2){
+                    continue;
+                }
+                for (std::size_t j = 0; j + 1 < word.id_seq.size(); j++){
+
+                    std::uint64_t key = get_packed(word.id_seq[j],word.id_seq[j+1]);
+
+                    // std::pair<uint32_t,uint32_t> sw {,word.id_seq[j+1]};
+                    pair_index[key].insert(w);
+                    auto& entry = pair_counts[key];
+
+                    entry += word.freq;
+                    // if (entry > max_subword_freqs) {
+                    //     max_subword_freqs = entry;
+                    //     max_subword_freqs_key = sw;
+                    // }
+
+
+                    
+                }
+            }
+
             while (next_token_id < vocab_size - 6) {
                 // std::cout << "In train\n";
-                std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> subword_freqs {};
-                std::uint64_t max_subword_freqs {0};
-                std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
+                std::pair<std::uint64_t,std::uint64_t> max_subword_freqs_key {0,0};
+                std::uint64_t ctr {0};
                 
-                for(const auto& word: Vec_Freqs){
-                    for (std::size_t j = 0; j + 1 < word.id_seq.size(); j++){
-
-                        std::pair<uint32_t,uint32_t> sw {word.id_seq[j],word.id_seq[j+1]};
-                        
-                        subword_freqs[sw] += word.freq;
-                        if (subword_freqs[sw] > max_subword_freqs) {
-                            max_subword_freqs = subword_freqs[sw];
-                            max_subword_freqs_key = sw;
+                for (const auto& p_count : pair_counts){
+                    if(p_count.second > max_subword_freqs_key.second){
+                        max_subword_freqs_key.second = p_count.second;
+                        max_subword_freqs_key.first = p_count.first;
+                    }else if (p_count.second == max_subword_freqs_key.second ){
+                        if (p_count.first < max_subword_freqs_key.first){
+                            max_subword_freqs_key.first = p_count.first;
                         }
                         
                     }
+                    
                 }
 
-
-
-
-
                 // std::cout << "After the Veq_Freqs loop\n";
-                if (max_subword_freqs == 0){
+                if (max_subword_freqs_key.second == 0){
                     continue;
-                } else if (max_subword_freqs == 1){
+                } else if (max_subword_freqs_key.second == 1){
                     std::cout << "max_subword_freqs is 1\n";
                     break;
                 } else {
-                    
+
+
+                    auto [a,b] = unpack(max_subword_freqs_key.first);
+
+
                     // std::cout << "pushing merges: " << max_subword_freqs_key.first << ", "<< max_subword_freqs_key.second << " token_id: " << next_token_id << '\n';
-                    merges.push_back({max_subword_freqs_key.first,max_subword_freqs_key.second,next_token_id});
+                    merges.push_back({a,b,next_token_id});
                     std::ofstream out("output.txt", std::ios::app);
                     if (!out){
                         std::cout << "File could not be opened\n";
                     }
-                    out << "Merge: " << max_subword_freqs_key.first << ", " << max_subword_freqs_key.second << ". Next Token Id: " << next_token_id << '\n';
+                    out << "Merge: " << a << ", " << b << ". Next Token Id: " << next_token_id << '\n';
                     
-                    next_token_id += 1;
-                }
+                    
+                    const auto& s = pair_index[max_subword_freqs_key.first];
+                    std::vector<std::size_t> v_pair_indices(s.begin(), s.end());
+                    for (auto& idx : v_pair_indices){
 
-                for (auto& word: Vec_Freqs){
-                    for (std::size_t i = 0;i + 1 < word.id_seq.size(); i++){
-                        
-                        if (word.id_seq[i] == max_subword_freqs_key.first){
-                            if (word.id_seq[i+1] == max_subword_freqs_key.second){
-                                word.id_seq[i] = next_token_id;
-                                word.id_seq.erase(word.id_seq.begin() + i + 1);
+                        //Subtract Step
+                        auto& word = Vec_Freqs[idx];
+                        for (std::size_t l = 0; l + 1 < word.id_seq.size(); l++){
+                            std::uint64_t pair_idx = get_packed(word.id_seq[l],word.id_seq[l+1]);
+                            if (pair_counts[pair_idx]  < word.freq){
+                                throw std::runtime_error("pair_counts at idx " + std::to_string(pair_idx) +
+                                                         "is smaller than word.freq " + std::to_string(word.freq));
                             }
+                            pair_counts[pair_idx] -= word.freq;
                         }
+
+                        //Apply Step
+                        for (std::size_t l = 0; l + 1 < word.id_seq.size(); l++){
+                            if(word.id_seq[l] == a){
+                                if(word.id_seq[l+1] == b){
+                                    word.id_seq[l] = next_token_id;
+                                    word.id_seq.erase(word.id_seq.begin() + l + 1);
+                                    ctr += word.freq;
+                                }
+                            }
+                            
+                        }        
+                        
+                        //Add Step
+                        for (std::size_t l = 0; l + 1 < word.id_seq.size(); l++){
+                            std::uint64_t pair_idx = get_packed(word.id_seq[l],word.id_seq[l+1]);
+                            pair_counts[pair_idx] += word.freq;
+                            pair_index[pair_idx].insert(idx);
+                        }
+
                     }
 
+                    if (ctr == 0  || ctr > max_subword_freqs_key.second){
+                        throw std::runtime_error("check ctr tally against the best count. "
+                                                 "best count: " + std::to_string(max_subword_freqs_key.second) +
+                                                 " tally: " + std::to_string(ctr));
+                    }
                     
+                    if(pair_counts[max_subword_freqs_key.first] != 0){
+                        throw std::runtime_error("pair_counts[key] not equal to 0 "
+                                                 " merge token id " + std::to_string(next_token_id)
+                                                 + " merging id " + std::to_string(a) + " and " + std::to_string(b)
+                                                 + " leftover count: " + std::to_string(pair_counts[max_subword_freqs_key.first]));
+                        
+                    }
+                    pair_counts.erase(max_subword_freqs_key.first);
+                    pair_index.erase(max_subword_freqs_key.first);
+                    next_token_id += 1;
                 }
 
 
@@ -192,7 +285,15 @@ class BPE_Tokenizer {
             SPECIALS.insert({next_token_id+4,"<|END|>"});
             SPECIALS.insert({next_token_id+5,"<|PAD|>"});
             
+
+
+            pair_counts.clear();
+            pair_index.clear();
+            pair_counts = {};
+            pair_index = {};
         }
+
+
 
         void decode_Vec_Freqs(){
             for(auto& v : Vec_Freqs){
@@ -267,5 +368,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("decode_full", &BPE_Tokenizer::decode_full)
         .def("batch_encode", &BPE_Tokenizer::batch_encode)
         .def("batch_decode", &BPE_Tokenizer::batch_decode)
-        .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs);
+        .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
+        .def("get_packed", &BPE_Tokenizer::get_packed)
+        .def("unpack", &BPE_Tokenizer::unpack);
 }
