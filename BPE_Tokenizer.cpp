@@ -16,6 +16,7 @@ namespace py = pybind11;
 
 class BPE_Tokenizer {
     public:
+        std::string version {"1.00"};
         std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
         std::vector<std::string> words {};
         std::vector<std::vector<std::uint32_t>> words_ids {};
@@ -35,6 +36,17 @@ class BPE_Tokenizer {
         std::vector<Merge> merges {};
         
         std::unordered_map<std::uint32_t, std::string> SPECIALS {};
+        std::unordered_map<std::string,std::uint32_t> SPECIALS_STR {};
+        std::vector<std::string> SPECIALS_ORDER {};
+
+        std::uint32_t get_special_id (const std::string& sp){
+            auto it = SPECIALS_STR.find(sp);
+            if(it != SPECIALS_STR.end()){
+                return it->second;
+            } else {
+                throw std::runtime_error("Special not contained in specials list: " + sp);
+            }
+        }
 
         std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
             for (std::size_t i = 0; i < v.size();i++){
@@ -201,7 +213,6 @@ class BPE_Tokenizer {
                     
                 }
 
-                // std::cout << "After the Veq_Freqs loop\n";
                 if (max_subword_freqs_key.second == 0){
                     continue;
                 } else if (max_subword_freqs_key.second == 1){
@@ -209,18 +220,13 @@ class BPE_Tokenizer {
                     break;
                 } else {
 
-
                     auto [a,b] = unpack(max_subword_freqs_key.first);
-
-
-                    // std::cout << "pushing merges: " << max_subword_freqs_key.first << ", "<< max_subword_freqs_key.second << " token_id: " << next_token_id << '\n';
+                    // std::ofstream out("output.txt", std::ios::app);
+                    // if (!out){
+                    //     std::cout << "File could not be opened\n";
+                    // }
+                    // out << "Merge: " << a << ", " << b << ". Next Token Id: " << next_token_id << '\n';
                     merges.push_back({a,b,next_token_id});
-                    std::ofstream out("output.txt", std::ios::app);
-                    if (!out){
-                        std::cout << "File could not be opened\n";
-                    }
-                    out << "Merge: " << a << ", " << b << ". Next Token Id: " << next_token_id << '\n';
-                    
                     
                     const auto& s = pair_index[max_subword_freqs_key.first];
                     std::vector<std::size_t> v_pair_indices(s.begin(), s.end());
@@ -285,7 +291,20 @@ class BPE_Tokenizer {
             SPECIALS.insert({next_token_id+4,"<|END|>"});
             SPECIALS.insert({next_token_id+5,"<|PAD|>"});
             
+            SPECIALS_STR.insert({"<|BOD|>",next_token_id});
+            SPECIALS_STR.insert({"<|SYSTEM|>",next_token_id+1});
+            SPECIALS_STR.insert({"<|USER|>",next_token_id+2});
+            SPECIALS_STR.insert({"<|ASSISTANT|>",next_token_id+3});
+            SPECIALS_STR.insert({"<|END|>",next_token_id+4});
+            SPECIALS_STR.insert({"<|PAD|>",next_token_id+5});
 
+            SPECIALS_ORDER.reserve(6);
+            SPECIALS_ORDER.push_back("<|BOD|>");
+            SPECIALS_ORDER.push_back("<|SYSTEM|>");
+            SPECIALS_ORDER.push_back("<|USER|>");
+            SPECIALS_ORDER.push_back("<|ASSISTANT|>");
+            SPECIALS_ORDER.push_back("<|END|>");
+            SPECIALS_ORDER.push_back("<|PAD|>");
 
             pair_counts.clear();
             pair_index.clear();
@@ -293,7 +312,98 @@ class BPE_Tokenizer {
             pair_index = {};
         }
 
+        void save_tokenizer(const std::string& path){
+            std::ofstream out(path);
+            if (!out){
+                std::cout << "File could not be opened\n";
+            }
+            out << "BPE_Tokenizer " << version << '\n';
+            out << "merges " << merges.size() << '\n';
+            for (auto& m : merges){
+                auto& a = m.k1;
+                auto& b = m.k2;
+                out << a << " " << b << '\n';
+            }
+            out << "specials " << SPECIALS_ORDER.size() <<'\n';
+            for(auto& s : SPECIALS_ORDER){
+                out << s << '\n';
+            }
+            
+                    
+        }
 
+        void load_tokenizer(const std::string& path){
+            std::ifstream in(path);
+            if (!in){
+                throw std::runtime_error("Tokenizer could not be loaded. Check if it is a valid file path.");
+            }
+            std::string label, vers;
+            std::size_t count;
+            in >> label >> vers;
+            if ((label != "BPE_Tokenizer") || (vers != version)){
+                throw std::runtime_error("Invalid header encountered when loading tokenizer.");
+            }
+            
+            bool merges_read {false};
+            bool specials_read {false};
+            while(in >> label){
+                if (label == "merges"){
+                    in >> count;
+                    if (!in){
+                        throw std::runtime_error("Invalid merge list.");
+                    }
+                    merges.clear();
+                    merges.reserve(count);
+                    next_token_id = 256;
+                    std::uint32_t a, b;
+                    for(std::size_t m = 0; m < count; m++){
+                        in >> a >> b;
+                        if (!in){
+                            throw std::runtime_error("Invalid merge list.");
+                        }
+                        if (a >= next_token_id || b >= next_token_id){
+                            throw std::runtime_error("Invalid merge, id1 is " + std::to_string(a)
+                                                    +" id2 is " + std::to_string(b)
+                                                    +" next token id is "+ std::to_string(next_token_id) + ".");
+                        }
+                        merges.push_back({a,b,next_token_id});
+                        next_token_id+=1;
+                    }
+                    merges_read = true;
+                }else if((label == "specials") && (merges_read == true)){
+                    in >> count;
+                    if (!in){
+                        throw std::runtime_error("Invalid specials list.");
+                    }
+                    std::string spec {};
+                    SPECIALS.clear();
+                    SPECIALS_STR.clear();
+                    SPECIALS_ORDER.clear();
+                    SPECIALS.reserve(count);
+                    SPECIALS_STR.reserve(count);
+                    SPECIALS_ORDER.reserve(count);
+                    for(std::size_t s = 0; s < count; s++){
+
+                        in >> spec;
+                        if (!in){
+                            throw std::runtime_error("Invalid specials list.");
+                        }
+                        SPECIALS.insert({next_token_id,spec});
+                        SPECIALS_STR.insert({spec,next_token_id});
+                        SPECIALS_ORDER.push_back(spec);
+                        next_token_id +=1;
+                    }
+                    specials_read = true;
+                }
+                else {
+                    throw std::runtime_error("Invalid file to load a tokenizer.");
+                }
+                if ((merges_read == false) || (specials_read == false)){
+                    throw std::runtime_error("Invalid file");
+                }
+            }
+
+        }
 
         void decode_Vec_Freqs(){
             for(auto& v : Vec_Freqs){
@@ -370,5 +480,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("batch_decode", &BPE_Tokenizer::batch_decode)
         .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
         .def("get_packed", &BPE_Tokenizer::get_packed)
-        .def("unpack", &BPE_Tokenizer::unpack);
+        .def("unpack", &BPE_Tokenizer::unpack)
+        .def("save_tokenizer", &BPE_Tokenizer::save_tokenizer)
+        .def("load_tokenizer", &BPE_Tokenizer::load_tokenizer);
 }
