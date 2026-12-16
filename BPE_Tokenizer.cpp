@@ -18,10 +18,10 @@ class BPE_Tokenizer {
     public:
         std::string version {"1.00"};
         std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
-        std::vector<std::string> words {};
+        // std::vector<std::string> words {};
         std::vector<std::vector<std::uint32_t>> words_ids {};
         int counter {0};
-        std::size_t vocab_size {400};
+        std::size_t vocab_size {8192};
         std::vector<std::string> vocab {};
         std::vector<std::vector<std::uint32_t>> vocab_ids {};
         struct Merge {
@@ -71,7 +71,9 @@ class BPE_Tokenizer {
         };
 
         std::vector<WordStruct> Vec_Freqs {};
-
+        std::size_t get_Vec_Freqs_size(){
+            return Vec_Freqs.size();
+        }
 
 
         std::unordered_map<std::string, std::uint32_t> word_token_freq {};
@@ -91,7 +93,7 @@ class BPE_Tokenizer {
                     // std::cout << "'" << match_str << "'" << '\n';
                     // words.insert(words.end(),match_str);
 
-                    words.push_back(match_str);
+                    // words.push_back(match_str);
                     auto it = word_token_map.find(match_str);
                     if (it != word_token_map.end()){
                         // std::uint32_t k = it->second;
@@ -328,8 +330,6 @@ class BPE_Tokenizer {
             for(auto& s : SPECIALS_ORDER){
                 out << s << '\n';
             }
-            
-                    
         }
 
         void load_tokenizer(const std::string& path){
@@ -398,9 +398,10 @@ class BPE_Tokenizer {
                 else {
                     throw std::runtime_error("Invalid file to load a tokenizer.");
                 }
-                if ((merges_read == false) || (specials_read == false)){
-                    throw std::runtime_error("Invalid file");
-                }
+
+            }
+            if ((merges_read == false) || (specials_read == false)){
+                throw std::runtime_error("Invalid file");
             }
 
         }
@@ -482,5 +483,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("get_packed", &BPE_Tokenizer::get_packed)
         .def("unpack", &BPE_Tokenizer::unpack)
         .def("save_tokenizer", &BPE_Tokenizer::save_tokenizer)
-        .def("load_tokenizer", &BPE_Tokenizer::load_tokenizer);
+        .def("load_tokenizer", &BPE_Tokenizer::load_tokenizer)
+        .def("get_Vec_Freqs_size", &BPE_Tokenizer::get_Vec_Freqs_size)
+        .def("get_special_id", &BPE_Tokenizer::get_special_id);
 }
