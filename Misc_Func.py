@@ -1,0 +1,57 @@
+from Config import Config
+import math,numpy as np,random
+import torch
+import torch.nn as nn
+
+from einops import einsum,rearrange,reduce
+
+
+def cosine_decay(step: int):
+    cfg = Config()
+
+    if step <= cfg.warmup:
+        return cfg.peak_lr * step/cfg.warmup
+    elif step > cfg.warmup and step < cfg.max_steps:
+        progress = (step - cfg.warmup)/(cfg.max_steps - cfg.warmup)
+        coef = 0.5 * (1 + math.cos(math.pi * progress))
+        lr = cfg.lr + coef * (cfg.peak_lr - cfg.lr)
+        return lr
+    else:
+        return cfg.lr
+
+
+def get_batch(data,cfg,device):
+    data_len = len(data)
+    window_positions = torch.randint(0,data_len - cfg.max_seq_len,size=(cfg.batch_size,1))
+    window_range = torch.arange(0,cfg.max_seq_len+1)
+    wr_row = rearrange(window_range,"r -> 1 r")
+    window_batch = window_positions + wr_row
+    data = data.astype(np.int64)
+    tokens = torch.from_numpy(data[window_batch])
+    x = tokens[:,:-1].to(device)
+    y = tokens[:,1:].to(device)
+    # move tensors to the correct device
+
+    return x,y
+
+def get_best_device():
+    if torch.cuda.is_available():
+        device = "cuda"
+    if torch.backends.mps.is_available():
+        device = "mps"
+    else:
+        device = cpu
+
+    return device
+
+def get_val_loss(m,l):
+    loss_total = 0
+    m.eval()
+    batch_num = len(l)
+    for x,y in l:
+        logits, loss = m(x,y)
+        loss_total += loss.item()
+
+    m.train()
+    return loss_total / batch_num
+
