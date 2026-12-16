@@ -1,4 +1,4 @@
-
+# A very rough Tokenizer Trainer
 
 import polars as pl
 
@@ -14,71 +14,71 @@ from Config_Test import Config
 
 from bpe_tokenizer import BPE_Tokenizer
 
-tok = BPE_Tokenizer()
-
-tok_batch_list =[]
-
-# Tokenizer is trained on these files
-
-tok_train_file_1 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2025-26/000_00000.parquet"
-tok_train_file_2 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2024-51/000_00000.parquet"
-tok_train_file_3 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2023-50/train-00000-of-00030.parquet"
-tok_train_file_4 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00000-of-00004.parquet"
-tok_train_file_5 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00001-of-00004.parquet"
-tok_train_file_6 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00002-of-00004.parquet"
-tok_train_file_7 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00003-of-00004.parquet"
-
-pqt1 = pl.read_parquet(tok_train_file_1, columns=["text"])
-pqt2 = pl.read_parquet(tok_train_file_2, columns=["text"])
-pqt3 = pl.read_parquet(tok_train_file_3, columns=["text"])
-pqt4 = pl.read_parquet(tok_train_file_4)
-pqt5 = pl.read_parquet(tok_train_file_5)
-pqt6 = pl.read_parquet(tok_train_file_6)
-pqt7 = pl.read_parquet(tok_train_file_7)
-
-tok_train_list1 = [
-    pqt1['text'].to_list(),
-    pqt2['text'].to_list(),
-    pqt3['text'].to_list()]
+import psutil, os
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 
-tok_train_list2 = [pqt4['messages'],
-    pqt5['messages'],
-    pqt6['messages'],
-    pqt7['messages'],
-]
+def train_tokenizer():
+    print("Inside train_tokenizer.")
+    tok = BPE_Tokenizer()
 
-tok_train_list2_msgs = []
-# Train the BPE Tokenizer
-for cons_series in tok_train_list2:
-    cons_list = cons_series.to_list()
-    for con in cons_list:
-        for msg in con:
-            if msg['content']:
-                tok_train_list2_msgs.append(msg['content'])
-counter = 0
-n = 25000
-tok_train_list2_msgs_list = [tok_train_list2_msgs[i:i+n] for i in range(0,len(tok_train_list2_msgs),n)]
-print("Counting every 25000 messages.")
-for ll in tok_train_list2_msgs_list:
-    print(f"counter is {counter}")
-    tok.create_word_token_freq(ll)
-    counter += 1
+    tok_batch_list = []
 
-tok_train_list1_texts = []
-n2 = 10000
-for txts in tok_train_list1:
-    tok_train_list1_texts.extend(txts)
-docs_count = len(tok_train_list1_texts)
-counter2 = 0
-tok_train_list1_texts_list = [tok_train_list1_texts[i:i+n2] for i in range(0,docs_count,n2)]
-print("Counting every 10000 documents.")
-for tt in tok_train_list1_texts_list:
-    print(f"counter is {counter2}")
-    tok.create_word_token_freq(tt)
-    counter2 += 1
+    # Tokenizer is trained on these files
 
-# test = ['aaabdaaabac']
-# tok.create_word_token_freq(test)
+    tok_train_file_1 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2025-26/000_00000.parquet"
+    tok_train_file_2 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2024-51/000_00000.parquet"
+    tok_train_file_3 = "/Volumes/Archive/HF_DataSets/data/CC-MAIN-2023-50/train-00000-of-00030.parquet"
+    tok_train_file_4 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00000-of-00004.parquet"
+    tok_train_file_5 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00001-of-00004.parquet"
+    tok_train_file_6 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00002-of-00004.parquet"
+    tok_train_file_7 = "/Volumes/Archive/HF_DataSets/smol-smoltalk/data/train-00003-of-00004.parquet"
 
-tok.train()
+    pqt_file_paths1 = [tok_train_file_1,tok_train_file_2,tok_train_file_3]
+
+    pqt_file_paths2 = [tok_train_file_4,tok_train_file_5,tok_train_file_6,tok_train_file_7]
+
+    chunk_size = 5000
+    proc = psutil.Process(os.getpid())
+    print("3 FineWeb-Edu files, chunk_size 5000")
+    for p in pqt_file_paths1:
+        print(f"iterating over filepath {p}", flush=True)
+        pf = pq.ParquetFile(p)
+        for i, batch in enumerate(pf.iter_batches(batch_size=chunk_size, columns=['text'])):
+            tok.create_word_token_freq(batch.column("text").to_pylist())
+            if i % 20 == 0:
+                print(f"batch {i}: RSS {proc.memory_info().rss/1e9:.2f} GB, "
+                    f"entries {tok.get_Vec_Freqs_size():,}", flush=True)   # use your attribute name
+
+    print("4 smol-smoltalk files, chunk_size 5000",flush=True)
+    for p in pqt_file_paths2:
+        print(f"iterating over filepath {p}", flush=True)
+        pf = pq.ParquetFile(p)
+        for i, batch in enumerate(pf.iter_batches(batch_size=chunk_size, columns=["messages"])):
+            msgs = batch.column('messages')
+            structs = pc.list_flatten(msgs)
+            content = pc.struct_field(structs, "content")
+            texts = pc.drop_null(content).to_pylist()
+            tok.create_word_token_freq(texts)
+            if i % 20 == 0:
+               print(f"batch {i}: RSS {proc.memory_info().rss/1e9:.2f} GB, "
+                    f"entries {tok.get_Vec_Freqs_size():,}", flush=True)   # use your attribute name
+             
+
+
+    # test = ['aaabdaaabac']
+    # tok.create_word_token_freq(test)
+    print("Starting training function")
+    tok.train()
+    print("Saving tokenizer")
+    tok.save_tokenizer("saved_tokenizer_1.txt")
+    print("done saving tokenizer")
+
+def main():
+    train_tokenizer()
+
+
+if __name__ == "__main__":
+    main()
