@@ -4,6 +4,7 @@ import torch
 import torch.nn as nn
 
 from einops import einsum,rearrange,reduce
+from dataclasses import asdict
 
 
 def cosine_decay(step: int):
@@ -48,10 +49,20 @@ def get_val_loss(m,l):
     loss_total = 0
     m.eval()
     batch_num = len(l)
-    for x,y in l:
-        logits, loss = m(x,y)
-        loss_total += loss.item()
+    with torch.no_grad():
+        for x,y in l:
+            logits, loss = m(x,y)
+            loss_total += loss.item()
 
     m.train()
     return loss_total / batch_num
 
+def save_state_dict(m,o,cfg,step,train_loss,val_loss,path):
+    sd = {
+        "model": m.state_dict(),
+        "optimizer": o.state_dict(),
+        "step": step,
+        "config": asdict(cfg),
+        "train_loss": train_loss,
+        "val_loss": val_loss,
+    }
