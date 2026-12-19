@@ -2,10 +2,13 @@ from Config import Config
 import math,numpy as np,random
 import torch
 import torch.nn as nn
+from torch.optim import AdamW
+import os
 
 from einops import einsum,rearrange,reduce
 from dataclasses import asdict
 
+from Model import Model
 
 def cosine_decay(step: int):
     cfg = Config()
@@ -41,7 +44,7 @@ def get_best_device():
     if torch.backends.mps.is_available():
         device = "mps"
     else:
-        device = cpu
+        device = "cpu"
 
     return device
 
@@ -66,3 +69,28 @@ def save_state_dict(m,o,cfg,step,train_loss,val_loss,path):
         "train_loss": train_loss,
         "val_loss": val_loss,
     }
+
+    torch.save(sd,path + ".tmp")
+    os.replace(path + ".tmp",path)
+
+
+def load_state_dict_(path,device):
+    ckpt = torch.load(path, map_location = device)
+    cfg_dict = ckpt["config"]
+    cfg = Config(**cfg_dict)
+    m = Model(cfg)
+    m.load_state_dict(ckpt["model"])
+    step = ckpt["step"]
+    o = AdamW(m.parameters())
+    lr = cosine_decay(step)
+    o.load_state_dict(ckpt["optimizer"])
+    for group in o.param_groups:
+        group['lr'] = lr
+
+    train_loss = ckpt["train_loss"]
+    val_loss = ckpt["val_loss"]
+
+    m.load_state_dict(m)
+    
+
+    return m, o, cfg, step, train_loss, val_loss
