@@ -52,6 +52,38 @@ def main():
 
     gen_ids = generate_ids(m,start_bod,1,.8,bod_id,cfg,5)
     print(f"generated id(s): {gen_ids}")
+    print(f"type of gen_ids {type(gen_ids)}")
+    decoded = tok.batch_decode(gen_ids.tolist())
+    print(f"decoded: {decoded}")
+
+    encoded_2 = tok.batch_encode(["The"])
+    encoded_2_tensor = torch.tensor(encoded_2,device=device)
+    print(f"encoded test 1 'The': {encoded_2}")
+    gen_ids2 = generate_ids(m,encoded_2_tensor,1,.8,bod_id,cfg,5)
+    print(f"The gen test: {gen_ids2}")
+    decoded_2 = tok.batch_decode(gen_ids2.tolist())
+    print(f"'The' test decoded: {decoded_2}")
+
+    long_text = """
+    The water cycle is the process by which
+    Photosynthesis is important because
+    In mathematics, a prime number is
+    The American Civil War began in
+    Students who want to improve their writing should
+    There are three main types of rocks:
+    The human heart has four chambers, which
+    One of the most important inventions in history was
+    To solve this problem, we first need to
+    Climate change refers to
+    """
+
+    long_text_encoded = tok.batch_encode([long_text])
+    lt_tensor = torch.tensor(long_text_encoded, device=device)
+    lt_gen = generate_ids(m,lt_tensor,30,.8,bod_id,cfg,5)
+
+    lt_dec = tok.batch_decode(lt_gen.tolist())
+    print(f"long text test: {lt_dec[0]}")
+
 
 
 
