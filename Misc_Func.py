@@ -2,6 +2,7 @@ from Config import Config
 import math,numpy as np,random
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch.optim import AdamW
 import os
 
@@ -79,6 +80,7 @@ def load_state_dict_(path,device):
     cfg_dict = ckpt["config"]
     cfg = Config(**cfg_dict)
     m = Model(cfg)
+    m.to(device)
     m.load_state_dict(ckpt["model"])
     step = ckpt["step"]
     o = AdamW(m.parameters())
@@ -89,8 +91,32 @@ def load_state_dict_(path,device):
 
     train_loss = ckpt["train_loss"]
     val_loss = ckpt["val_loss"]
-
-    m.load_state_dict(m)
     
 
     return m, o, cfg, step, train_loss, val_loss
+
+@torch.no_grad()
+def generate_ids(m,starting_ids, num_new_tokens, temperature,bod_token_id,cfg, top_k=False):
+    full_sequence = starting_ids
+    for n in range(num_new_tokens):
+        if full_sequence.shape[1] > cfg.max_seq_len:
+            starting_ids = full_sequence[:,-cfg.max_seq_len:]
+        else:
+            starting_ids = full_sequence
+        logits, _ = m(starting_ids)
+        last_pos = logits[:,-1,:]
+        last_pos = last_pos/temperature
+        if top_k:
+            values, indices = torch.topk(last_pos,top_k)
+            threshold_value = values[:,-1].item()
+            last_pos[last_pos < threshold_value] = float("-inf")
+        sm = F.softmax(last_pos,-1)
+        drawn = torch.multinomial(sm,num_samples=1)
+        full_sequence = torch.cat([full_sequence,drawn],dim=-1)
+        if drawn == bod_token_id:
+            break
+
+    return full_sequence
+
+
+    
