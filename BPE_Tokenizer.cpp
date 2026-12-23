@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <regex>
 #include <vector>
 #include <map>
@@ -8,6 +9,7 @@
 #include <fstream>
 #include <unordered_map>
 #include <unordered_set>
+#include <array>
 #include <stdexcept>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -16,12 +18,28 @@ namespace py = pybind11;
 
 class BPE_Tokenizer {
     public:
-        std::string version {"1.00"};
+        BPE_Tokenizer() {
+            for(std::size_t i = 0; i < 256; i++){
+                if ((i>=9 && i <=13) || i == 32){
+                    table[i] = SPACE;
+                }
+                else if ((i >= 48 && i <= 57) || (i >= 65 && i <= 90) || (i == 95) || (i >= 97 && i <= 122)){
+                    table[i] = WORD;
+                }
+                else{
+                    table[i] = OTHER;
+                }
+            }
+        }
+        enum Category : std::uint8_t {SPACE = 0, WORD = 1, OTHER = 2};
+        std::string version {"2.00"};
         std::regex rgx { R"(\w+\s*|[^\w\s]+\s*|\s+)"};
         // std::vector<std::string> words {};
         std::vector<std::vector<std::uint32_t>> words_ids {};
-        int counter {0};
-        std::size_t vocab_size {8192};
+        std::size_t vocab_size {32768};
+        std::size_t get_vocab_size(){
+            return vocab_size;
+        }
         std::vector<std::string> vocab {};
         std::vector<std::vector<std::uint32_t>> vocab_ids {};
         struct Merge {
@@ -64,6 +82,8 @@ class BPE_Tokenizer {
             return v;
         }
 
+
+
         struct WordStruct {
             // std:string word_text {};
             std::uint64_t freq {};
@@ -74,7 +94,8 @@ class BPE_Tokenizer {
         std::size_t get_Vec_Freqs_size(){
             return Vec_Freqs.size();
         }
-
+        
+        std::array<std::uint8_t, 256> table {};
 
         std::unordered_map<std::string, std::uint32_t> word_token_freq {};
         std::unordered_map<std::string, std::uint32_t> word_token_map {};
@@ -163,14 +184,14 @@ class BPE_Tokenizer {
 
 
         void train() {
-            // auto start = std::chrono::steady_clock::now();
+            auto start = std::chrono::steady_clock::now();
 
             std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> subword_freqs {};
             // std::pair<std::uint32_t,std::uint32_t> max_subword_freqs_key {};
             
             pair_counts.clear();
             pair_index.clear();
-
+            std::uint32_t merge_counter {0};
 
 
             for(std::size_t w = 0; w < Vec_Freqs.size(); w++){
@@ -229,6 +250,13 @@ class BPE_Tokenizer {
                     // }
                     // out << "Merge: " << a << ", " << b << ". Next Token Id: " << next_token_id << '\n';
                     merges.push_back({a,b,next_token_id});
+                    
+                    merge_counter += 1;
+                    if (merge_counter % 2000 == 0){
+                        auto now = std::chrono::steady_clock::now();
+                        std::chrono::duration<double> elapsed = now - start;
+                        std::cout << "Merge Counter at: " << merge_counter << ", elapsed time from start: " << elapsed.count() << std::endl;
+                    }
                     
                     const auto& s = pair_index[max_subword_freqs_key.first];
                     std::vector<std::size_t> v_pair_indices(s.begin(), s.end());
@@ -312,6 +340,9 @@ class BPE_Tokenizer {
             pair_index.clear();
             pair_counts = {};
             pair_index = {};
+
+            fill_merge_into();
+            BOD_TOKEN = get_special_id("<|BOD|>");
         }
 
         void save_tokenizer(const std::string& path){
@@ -404,6 +435,8 @@ class BPE_Tokenizer {
                 throw std::runtime_error("Invalid file");
             }
 
+            fill_merge_into();
+            BOD_TOKEN = get_special_id("<|BOD|>");
         }
 
         void decode_Vec_Freqs(){
@@ -411,6 +444,10 @@ class BPE_Tokenizer {
                 std::cout << decode_full(v.id_seq,true) << '\n';
             }
         }
+        std::vector<std::uint32_t> encode_handler (const std::string& word){
+
+        }
+
 
         std::vector<std::vector<std::uint32_t>> batch_encode(std::vector<std::string> vec_docs){
             std::vector<std::vector<std::uint32_t>> vec_enc_docs {};
@@ -420,41 +457,18 @@ class BPE_Tokenizer {
             }
             return vec_enc_docs;
         }
-
-        std::vector<std::uint32_t> encode(std::string text,bool add_bos){
+        std::uint32_t BOD_TOKEN {}
+        std::vector<std::uint32_t> encode(std::string& text,bool add_bos){
 
             std::vector<std::uint32_t> words_tokenized {};
-            std::vector<std::uint32_t> word_ids {};
-            if (add_bos == true){
-                std::uint32_t bod_token {};
-                for(const auto& entry : SPECIALS){
-                    if (entry.second == "<|BOD|>"){
-                        bod_token = entry.first;
-                        break;
-                    }
-                }
-                word_ids.push_back(bod_token);
+            if (add_bos){
+                words_tokenized.push_back(BOD_TOKEN);
             }
-            for (unsigned char c : text){
-
-                word_ids.push_back(c);
-                
-            }
-            words_ids.push_back(word_ids);
-            words_tokenized.insert(words_tokenized.end(),word_ids.begin(),word_ids.end());
-
-            for (auto& m: merges){
-
-                for (std::size_t i = 0;i < words_tokenized.size(); i++){
-                    if (i + 1 < words_tokenized.size() ){
-                        if (words_tokenized[i] == m.k1){
-                            if (words_tokenized[i+1] == m.k2){
-                                words_tokenized[i] = m.v;
-                                words_tokenized.erase(words_tokenized.begin() + i + 1);
-                            }
-                        }
-                    }
-                }
+            auto chunks = split_into_chunks(text);
+            std::vector<uint32_t> enc_chunk {};
+            for (const auto& c : chunks){
+                enc_chunk = encode_chunk(c);
+                words_tokenized.insert(words_tokenized.end(),enc_chunk.begin(),enc_chunk.end());
             }
             return words_tokenized;
         }
@@ -467,6 +481,88 @@ class BPE_Tokenizer {
                 batch_decoded_docs.push_back(decode_full(ids,true));
             }
             return batch_decoded_docs;
+        }
+
+        std::vector<std::string> get_split_into_chunks(const std::string& text){
+            auto text_chunks = split_into_chunks(text);
+            return std::vector<std::string>(text_chunks.begin(), text_chunks.end());
+        }
+    private:
+        std::vector<std::string_view> split_into_chunks(std::string_view text) const {
+            std::size_t i {0};
+            std::size_t n {text.size()};
+            std::size_t start {};
+            std::vector<std::string_view> chunks;
+
+            while(i < n){
+                start = i;
+                auto c = table[static_cast<unsigned char>(text[i])];
+                if (c == WORD || c == OTHER){
+
+                    while ( i < n && c == table[static_cast<unsigned char>(text[i])]){
+                        i += 1;
+                    }
+                }
+                while ( i < n && SPACE == table[static_cast<unsigned char>(text[i])]){
+                        i += 1;
+                }
+
+                chunks.push_back(text.substr(start,i - start));
+            }
+            return chunks;
+
+        }
+        std::unordered_map<std::uint64_t, std::uint32_t> merge_into {};
+
+        void fill_merge_into(){
+            merge_into.clear();
+            merge_into.reserve(merges.size());
+            for (auto& m:merges){
+                merge_into.insert({get_packed(m.k1,m.k2),m.v});
+            }
+        }
+
+        std::vector<std::uint32_t> encode_chunk(std::string_view chunk) const {
+            const std::uint32_t NOT_FOUND = std::numeric_limits<std::uint32_t>::max();
+            std::vector<std::uint32_t> ids {};
+            for (unsigned char c : chunk){
+                ids.push_back(c);
+            }
+
+            while(ids.size() >= 2){
+                std::uint32_t id {};
+                std::uint32_t smallest_id {NOT_FOUND};
+                std::uint32_t smallest_id_pair1 {};
+                std::uint32_t smallest_id_pair2 {};
+                for (std::size_t i = 0;i + 1< ids.size(); i++){
+                    
+                    auto it = merge_into.find(get_packed(ids[i],ids[i+1]));
+                    if (it == merge_into.end()){
+                        continue;
+                    }
+                    id = it->second;
+
+                    if (id < smallest_id) {
+                        smallest_id = id;
+                        smallest_id_pair1 = ids[i];
+                        smallest_id_pair2 = ids[i+1];
+                    }
+                }
+                if(smallest_id == NOT_FOUND){
+                    break;
+                }
+                for (std::size_t i = 0;i + 1 < ids.size(); i++){
+
+                    if (ids[i] == smallest_id_pair1){
+                        if (ids[i+1] == smallest_id_pair2){
+                            ids[i] = smallest_id;
+                            ids.erase(ids.begin() + i + 1);
+                        }
+                    }
+                    
+                }
+            }
+            return ids;
         }
 };
 
@@ -485,5 +581,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("save_tokenizer", &BPE_Tokenizer::save_tokenizer)
         .def("load_tokenizer", &BPE_Tokenizer::load_tokenizer)
         .def("get_Vec_Freqs_size", &BPE_Tokenizer::get_Vec_Freqs_size)
-        .def("get_special_id", &BPE_Tokenizer::get_special_id);
+        .def("get_special_id", &BPE_Tokenizer::get_special_id)
+        .def("get_vocab_size", &BPE_Tokenizer::get_vocab_size)
+        .def("get_split_into_chunks", &BPE_Tokenizer::get_split_into_chunks);
 }
