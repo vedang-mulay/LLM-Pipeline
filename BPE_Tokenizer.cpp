@@ -137,7 +137,7 @@ class BPE_Tokenizer {
 
         std::string decode_full_OLD(std::vector<std::uint32_t> ids,bool skip_special_tokens){
             std::vector<std::uint32_t> decoded_ids{};
-            decoded_ids = decode(ids,merges,true);
+            decoded_ids = decode_OLD(ids,merges,true);
             std::string text_decoded {};
             for (auto id : decoded_ids){
                 auto it = SPECIALS.find(id);
@@ -171,7 +171,7 @@ class BPE_Tokenizer {
         std::unordered_map<std::uint64_t, std::unordered_set<std::size_t>> pair_index {};
 
 
-        std::uint64_t get_packed (std::uint32_t a, std::uint32_t b){
+        std::uint64_t get_packed (std::uint32_t a, std::uint32_t b) const{
             std::uint64_t key = (static_cast<std::uint64_t>(a) << 32) | b;
             return key;
         }
@@ -438,16 +438,16 @@ class BPE_Tokenizer {
 
             fill_merge_into();
             BOD_TOKEN = get_special_id("<|BOD|>");
-            byte_buffer.clear()
-            offsets.clear()
-            build_vocab()
+            byte_buffer.clear();
+            offsets.clear();
+            build_vocab();
         }
 
-        void decode_Vec_Freqs(){
-            for(auto& v : Vec_Freqs){
-                std::cout << decode_full(v.id_seq,true) << '\n';
-            }
-        }
+        // void decode_Vec_Freqs(){
+        //     for(auto& v : Vec_Freqs){
+        //         std::cout << decode_full(v.id_seq,true) << '\n';
+        //     }
+        // }
 
         // DECODING PROCESS
 
@@ -496,8 +496,8 @@ class BPE_Tokenizer {
             }
             return vec_enc_docs;
         }
-        std::uint32_t BOD_TOKEN {}
-        std::vector<std::uint32_t> encode(std::string& text,bool add_bos){
+        std::uint32_t BOD_TOKEN {};
+        std::vector<std::uint32_t> encode(const std::string& text,bool add_bos){
 
             std::vector<std::uint32_t> words_tokenized {};
             if (add_bos){
@@ -517,7 +517,7 @@ class BPE_Tokenizer {
         std::vector<std::string> batch_decode_OLD(std::vector<std::vector<std::uint32_t>> batch_ids){
             std::vector<std::string> batch_decoded_docs;
             for (const auto& ids : batch_ids){
-                batch_decoded_docs.push_back(decode_full(ids,true));
+                batch_decoded_docs.push_back(decode_full_OLD(ids,true));
             }
             return batch_decoded_docs;
         }
@@ -667,7 +667,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("decode", &BPE_Tokenizer::decode)
         .def("batch_encode", &BPE_Tokenizer::batch_encode)
         .def("batch_decode", &BPE_Tokenizer::batch_decode)
-        .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
+        // .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
         .def("get_packed", &BPE_Tokenizer::get_packed)
         .def("unpack", &BPE_Tokenizer::unpack)
         .def("save_tokenizer", &BPE_Tokenizer::save_tokenizer)
