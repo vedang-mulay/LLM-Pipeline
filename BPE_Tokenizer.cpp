@@ -66,7 +66,7 @@ class BPE_Tokenizer {
             }
         }
 
-        std::vector<std::uint32_t> decode(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
+        std::vector<std::uint32_t> decode_OLD(std::vector<std::uint32_t> v,std::vector<Merge> merges,bool skip_special_tokens) {
             for (std::size_t i = 0; i < v.size();i++){
                 auto it = SPECIALS.find(v[i]);
                 if ((it != SPECIALS.end()) && (skip_special_tokens == true)) {
@@ -135,7 +135,7 @@ class BPE_Tokenizer {
             }
         }
 
-        std::string decode_full(std::vector<std::uint32_t> ids,bool skip_special_tokens){
+        std::string decode_full_OLD(std::vector<std::uint32_t> ids,bool skip_special_tokens){
             std::vector<std::uint32_t> decoded_ids{};
             decoded_ids = decode(ids,merges,true);
             std::string text_decoded {};
@@ -343,6 +343,7 @@ class BPE_Tokenizer {
 
             fill_merge_into();
             BOD_TOKEN = get_special_id("<|BOD|>");
+            build_vocab();
         }
 
         void save_tokenizer(const std::string& path){
@@ -437,6 +438,9 @@ class BPE_Tokenizer {
 
             fill_merge_into();
             BOD_TOKEN = get_special_id("<|BOD|>");
+            byte_buffer.clear()
+            offsets.clear()
+            build_vocab()
         }
 
         void decode_Vec_Freqs(){
@@ -444,9 +448,44 @@ class BPE_Tokenizer {
                 std::cout << decode_full(v.id_seq,true) << '\n';
             }
         }
-        std::vector<std::uint32_t> encode_handler (const std::string& word){
 
+        // DECODING PROCESS
+
+        std::string byte_buffer {};
+        std::vector<std::uint32_t> offsets {};
+
+        std::uint32_t first_special {};
+
+        void build_vocab(){
+            byte_buffer.clear();
+            offsets.clear();
+
+            for(std::size_t i = 0; i < 256; i++){
+                offsets.push_back(byte_buffer.size());
+                byte_buffer.push_back(static_cast<char>(i));
+            }
+            std::uint32_t start {};
+            std::uint32_t length {};
+            std::string piece {};
+            for(const auto& m: merges){
+                offsets.push_back(byte_buffer.size());
+
+                start = offsets[m.k1];
+                length = offsets[m.k1 + 1] - offsets[m.k1];
+                piece = byte_buffer.substr(start, length);
+                byte_buffer += piece;
+
+                start = offsets[m.k2];
+                length = offsets[m.k2 + 1] - offsets[m.k2];
+                piece = byte_buffer.substr(start, length);
+                byte_buffer += piece;
+
+            }
+
+            offsets.push_back(byte_buffer.size());
+            first_special = merges.size() + 256;
         }
+
 
 
         std::vector<std::vector<std::uint32_t>> batch_encode(std::vector<std::string> vec_docs){
@@ -475,7 +514,7 @@ class BPE_Tokenizer {
 
 
 
-        std::vector<std::string> batch_decode(std::vector<std::vector<std::uint32_t>> batch_ids){
+        std::vector<std::string> batch_decode_OLD(std::vector<std::vector<std::uint32_t>> batch_ids){
             std::vector<std::string> batch_decoded_docs;
             for (const auto& ids : batch_ids){
                 batch_decoded_docs.push_back(decode_full(ids,true));
@@ -487,7 +526,60 @@ class BPE_Tokenizer {
             auto text_chunks = split_into_chunks(text);
             return std::vector<std::string>(text_chunks.begin(), text_chunks.end());
         }
+        py::bytes decode(const std::vector<std::uint32_t>& ids, bool skip_special_tokens) const{
+            std::string decoded {};
+            decode_into(ids.data(),ids.size(),decoded,skip_special_tokens);
+            return py::bytes(decoded);
+        }
+        std::vector<py::bytes> batch_decode(const std::vector<std::vector<std::uint32_t>>& batch, bool skip_special_tokens) const{
+            std::vector<py::bytes> batch_decoded {};
+            batch_decoded.reserve(batch.size());
+            for(const auto& seq: batch){
+                std::string out_string {};
+                decode_into(seq.data(),seq.size(),out_string,skip_special_tokens);
+                batch_decoded.push_back(py::bytes(out_string));
+            }
+            return batch_decoded;
+        }
     private:
+        void decode_into(const std::uint32_t* ids, std::size_t n, std::string& out, bool skip_special_tokens) const {
+            std::uint32_t n_special = vocab_size - first_special;
+            std::size_t total {0};
+            for(std::size_t k = 0; k < n; k++){
+                std::uint32_t id = ids[k];
+                if(id < first_special){
+                    total += offsets[id + 1] - offsets[id];
+                    
+                }
+                else if(id < vocab_size){
+                    if (!skip_special_tokens){
+                        total += SPECIALS_ORDER[id -first_special].size();
+                    }
+                }
+                else {
+                    throw std::runtime_error("Invalid ID Type. Unable to find the token used in the vocabulary: " + std::to_string(id));
+                }
+            }
+            out.reserve(out.size() + total);
+            for(std::size_t k = 0; k < n; k++){
+                std::uint32_t id = ids[k];
+                if(id < first_special){
+                    out.append(byte_buffer,offsets[id], offsets[id+1]-offsets[id]);
+                    
+                }
+                else if(id < vocab_size){
+                    if (!skip_special_tokens){
+                        out.append(SPECIALS_ORDER[id - first_special]);
+                    }
+                }
+                else {
+                    throw std::runtime_error("Invalid ID Type. Unable to find the token used in the vocabulary: " + std::to_string(id));
+                }
+            }
+
+
+        }
+        
         std::vector<std::string_view> split_into_chunks(std::string_view text) const {
             std::size_t i {0};
             std::size_t n {text.size()};
@@ -572,7 +664,7 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("create_word_token_freq", &BPE_Tokenizer::create_word_token_freq)
         .def("train", &BPE_Tokenizer::train)
         .def("encode", &BPE_Tokenizer::encode)
-        .def("decode_full", &BPE_Tokenizer::decode_full)
+        .def("decode", &BPE_Tokenizer::decode)
         .def("batch_encode", &BPE_Tokenizer::batch_encode)
         .def("batch_decode", &BPE_Tokenizer::batch_decode)
         .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
