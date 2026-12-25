@@ -49,13 +49,21 @@ def get_best_device():
 
     return device
 
+def get_best_device_ddp():
+    if torch.cuda.is_available():
+        device = "cuda"
+    else:
+        device = "cpu"
+
+    return device
+
 def get_val_loss(m,l):
     loss_total = 0
     m.eval()
     batch_num = len(l)
     with torch.no_grad():
         for x,y in l:
-            logits, loss = m(x,y)
+            logits, loss, aux = m(x,y)
             loss_total += loss.item()
 
     m.train()
@@ -108,7 +116,7 @@ def generate_ids(m,starting_ids, num_new_tokens, temperature,bod_token_id,cfg, t
         last_pos = last_pos/temperature
         if top_k:
             values, indices = torch.topk(last_pos,top_k)
-            threshold_value = values[:,-1].item()
+            threshold_value = values[:,-1].item() # verify this makes sense
             last_pos[last_pos < threshold_value] = float("-inf")
         sm = F.softmax(last_pos,-1)
         drawn = torch.multinomial(sm,num_samples=1)
