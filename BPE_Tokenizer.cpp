@@ -496,6 +496,15 @@ class BPE_Tokenizer {
             }
             return vec_enc_docs;
         }
+
+        std::vector<std::vector<std::uint32_t>> batch_encode_OLD(std::vector<std::string> vec_docs){
+            std::vector<std::vector<std::uint32_t>> vec_enc_docs {};
+            vec_enc_docs.reserve(vec_docs.size());
+            for (const auto& d : vec_docs){
+                vec_enc_docs.push_back(encode_OLD(d,true));
+            }
+            return vec_enc_docs;
+        }
         std::uint32_t BOD_TOKEN {};
         std::vector<std::uint32_t> encode(const std::string& text,bool add_bos){
 
@@ -512,7 +521,43 @@ class BPE_Tokenizer {
             return words_tokenized;
         }
 
+        std::vector<std::uint32_t> encode_OLD(std::string text,bool add_bos){
 
+            std::vector<std::uint32_t> words_tokenized {};
+            std::vector<std::uint32_t> word_ids {};
+            if (add_bos == true){
+                std::uint32_t bod_token {};
+                for(const auto& entry : SPECIALS){
+                    if (entry.second == "<|BOD|>"){
+                        bod_token = entry.first;
+                        break;
+                    }
+                }
+                word_ids.push_back(bod_token);
+            }
+            for (unsigned char c : text){
+
+                word_ids.push_back(c);
+                
+            }
+            words_ids.push_back(word_ids);
+            words_tokenized.insert(words_tokenized.end(),word_ids.begin(),word_ids.end());
+
+            for (auto& m: merges){
+
+                for (std::size_t i = 0;i < words_tokenized.size(); i++){
+                    if (i + 1 < words_tokenized.size() ){
+                        if (words_tokenized[i] == m.k1){
+                            if (words_tokenized[i+1] == m.k2){
+                                words_tokenized[i] = m.v;
+                                words_tokenized.erase(words_tokenized.begin() + i + 1);
+                            }
+                        }
+                    }
+                }
+            }
+            return words_tokenized;
+        }
 
         std::vector<std::string> batch_decode_OLD(std::vector<std::vector<std::uint32_t>> batch_ids){
             std::vector<std::string> batch_decoded_docs;
@@ -666,7 +711,9 @@ PYBIND11_MODULE(bpe_tokenizer, m) {
         .def("encode", &BPE_Tokenizer::encode)
         .def("decode", &BPE_Tokenizer::decode)
         .def("batch_encode", &BPE_Tokenizer::batch_encode)
+        .def("batch_encode_OLD", &BPE_Tokenizer::batch_encode_OLD)
         .def("batch_decode", &BPE_Tokenizer::batch_decode)
+        .def("batch_decode_OLD", &BPE_Tokenizer::batch_decode_OLD)
         // .def("decode_Vec_Freqs", &BPE_Tokenizer::decode_Vec_Freqs)
         .def("get_packed", &BPE_Tokenizer::get_packed)
         .def("unpack", &BPE_Tokenizer::unpack)
