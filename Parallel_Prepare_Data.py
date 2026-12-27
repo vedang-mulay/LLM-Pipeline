@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 
 import numpy as np
 from itertools import chain
-import time
+import time,json
 from functools import partial
 from concurrent.futures import ProcessPoolExecutor
 
@@ -50,7 +50,6 @@ def encode_to_file(path,split,chunk_size,output_dir,shard_limit,token_limit = No
     pf = pq.ParquetFile(path)
     total_el_time_batch_enc = 0
     it = iter(pf.iter_batches(batch_size=chunk_size, columns=["text"]))
-    
 
     toks = 0
     toks_total = 0
@@ -60,8 +59,10 @@ def encode_to_file(path,split,chunk_size,output_dir,shard_limit,token_limit = No
     while True:
         
         stop_flag = True
-        file_name = output_dir + "/" + path_parent + "_" + path_stem + f"_{split}_shard_{shard_index:04d}.bin"
-        with open(file_name,"wb") as f:
+        file_path_key =  path_parent + "_" + path_stem + f"_{split}_shard_{shard_index:04d}.bin"
+        file_path = output_dir + "/" + file_path_key
+        
+        with open(file_path,"wb") as f:
             for i, batch in enumerate(it):
                 if i % 20 == 0:
                     print(f"Worker {path_stem}, batch {i}, toks {toks}")
@@ -82,17 +83,17 @@ def encode_to_file(path,split,chunk_size,output_dir,shard_limit,token_limit = No
                 if toks > shard_limit:
                     print(f"Worker {path_stem}, docs above 100M, toks2 is {toks}, total toks2 {toks_total}, breaking loop.")
                     stop_flag=False
-                    tok_dict[file_name] = {"split":split, "tokens": toks}
+                    tok_dict[file_path_key] = {"split":split, "tokens": toks}
                     toks = 0
                     shard_index += 1
                     break
 
         if toks > 0:
             print(f"Worker {path_stem}, End of file final shard. toks {toks} toks_total {toks_total}")
-            tok_dict[file_name] = {"split":split, "tokens": toks}
+            tok_dict[file_path_key] = {"split":split, "tokens": toks}
         if stop_flag:
             if toks == 0:
-                os.remove(file_name)
+                os.remove(file_path)
             break
     return {"shard dict":tok_dict,"encoding seconds": total_el_time_batch_enc,"total tokens":toks_total,"source":str(path)}
 
@@ -125,18 +126,52 @@ def main():
         results = list(pool.map(job, train_parquets))
     final_results= {}
 
-    val_key = out_dir + "/" + val_parquet.parent.name + "_" + val_parquet.stem
+    val_key = val_parquet.parent.name + "_" + val_parquet.stem
 
     final_results[val_key] = val_dict["shard dict"]
     for r in results:
         total_time_batch_enc += r["encoding seconds"]
         toks_total += r["total tokens"]
         path = pathlib.Path(r["source"])
-        final_results[out_dir + "/" + path.parent.name + "_" + path.stem] = r["shard dict"]
+        final_results[path.parent.name + "_" + path.stem] = r["shard dict"]
+    train_tokens = 0
+    val_tokens = 0
+
+    for k,v in final_results.items():
+        for k2,v2 in v.items():
+            if v2["split"] == "val":
+                val_tokens += v2["tokens"]
+            elif v2["split"] == "train":
+                train_tokens += v2["tokens"]
+    assert train_tokens + val_tokens == toks_total, "Token counts don't match."
+    bod_id = tok.get_special_id("<|BOD|>")
+    manifest = {"shards":final_results,
+                "train_tokens": train_tokens,
+                "val_tokens": val_tokens,
+                "tokenizer_file": tokenizer_fp,
+                "vocab_size": tok.get_vocab_size(),
+                "bod_id":bod_id,
+                "dtype": "uint16",
+                "val_source": str(val_parquet),
+                "train_sources": [str(tps) for tps in train_parquets],
+                "shard_limit": shard_limit,
+                "token_limit_train": token_limit_train,
+                "token_limit_val": token_limit_val,
+                "chunk_size": chunk_size
+                }
+    with open(out_dir + "/manifest.json","w") as f:
+        json.dump(manifest,f,indent=2)
+
+
     t_total2 = time.perf_counter()
     total_elapsed = t_total2 - t_total1
+    
+    
     print(f"Total Elapsed time for encoding only: {total_time_batch_enc}. Total toks: {toks_total}. Toks per sec: {(toks_total)/total_time_batch_enc}")
     print(f"Total Elapsed time for entire script: {total_elapsed}; total token rate: {toks_total/total_elapsed}")
+    
+    print(f"train tokens: {train_tokens}, val tokens: {val_tokens}")
+
 
 if __name__ == "__main__":
     main()
