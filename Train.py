@@ -5,7 +5,9 @@ from torch.distributed import init_process_group, destroy_process_group
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 import numpy as np,math
-import os
+import os,json
+
+from dataclasses import asdict
 
 from Config import Config,get_test_cfg,get_laptop_cfg,get_GPU_cfg
 from Model import Model
@@ -16,7 +18,6 @@ import time
 
 
 is_ddp = "RANK" in os.environ
-print(f"is_ddp = {is_ddp}")
 
 if is_ddp:
     init_process_group(backend="nccl" if torch.cuda.is_available() else "gloo")
@@ -28,8 +29,6 @@ else:
     rank,local_rank,world_size = 0, 0, 1
     device = get_best_device()
 is_main = rank == 0
-
-print(f"rank {rank}; is_main {is_main}")
 
 # torch.distributed.init_process_group("gloo") #or nccl for NVIDIA GPUs
 cfg = get_test_cfg()
@@ -46,7 +45,20 @@ val_batches = [get_batch(validation_arrays,val_weights,cfg,device) for _ in rang
 m = Model(cfg)
 m.to(device)
 raw = m
-torch.manual_seed(cfg.seed + rank)
+
+
+adamw = optim.AdamW(raw.parameters(),betas=(cfg.adamw_b1,cfg.adamw_b2),weight_decay=cfg.weight_decay)
+
+if cfg.checkpoint_resume is not None:
+    loaded = torch.load(cfg.checkpoint_resume, map_location=device)
+    m.load_state_dict(loaded["model"])
+    adamw.load_state_dict(loaded["optimizer"])
+    start_step = loaded["step"] + 1
+else:
+    start_step = 0
+
+torch.manual_seed(cfg.seed + rank + start_step)
+
 if is_ddp:
     if torch.cuda.is_available():
         m = DDP(m, device_ids=[local_rank])
@@ -55,25 +67,36 @@ if is_ddp:
     raw = m.module
 
 
-adamw = optim.AdamW(raw.parameters(),betas=(cfg.adamw_b1,cfg.adamw_b2),weight_decay=cfg.weight_decay)
+
 t1 = time.perf_counter()
 if is_main:
     print("Starting Training Loop.")
+    if cfg.checkpoint_resume is not None:
+        print(f"Resumes from a previous checkpoint, start step is: {start_step}")
     print(f"device: {device}")
     total_params = sum(p.numel() for p in raw.parameters())
     print(f"total_params: {total_params:,}")
     print(f"Config values: {cfg.n_layers} layers; {cfg.d} d; {cfg.h} h; {cfg.max_steps} max steps; {cfg.max_seq_len} max seq len; {cfg.batch_size} batch size.")
+    log_dict_interval={"Type":"Start",
+                       "Config":asdict(cfg),
+                       "Parameter Count":total_params,
+                       "World Size": world_size,
+                       "Start Step": start_step,
+                       "Manifest Training Tokens": manifest["train_tokens"],
+                       "Manifest Val Tokens": manifest["val_tokens"]
+                       }
+    with open(cfg.log_file_path, "a") as f:
+        f.write(json.dumps(log_dict_interval) + '\n')
 
-for i in range(cfg.max_steps):
+tokens_per_step = cfg.batch_size * cfg.max_seq_len * world_size
+
+for i in range(start_step,cfg.max_steps):
 
     lr = cosine_decay(i,cfg)
     for group in adamw.param_groups:
         group["lr"] = lr
 
     x, y = get_batch(training_arrays,train_weights, cfg, device)
-    if i == 0:
-        print(f"rank: {rank}")
-        print(f"x[0, :5]: {x[0, :5]}")
 
     logits, loss, aux = m(x, y)
     total_loss = loss + aux * cfg.aux_loss_weight
@@ -86,11 +109,23 @@ for i in range(cfg.max_steps):
         train_loss = loss.item()
         norm_item = norm.item()
         val_loss = get_val_loss(raw,val_batches)
+        elapsed_time_from_t1 = time.perf_counter() - t1
+        steps_completed = i + 1 - start_step
+        tokens_per_sec = steps_completed * tokens_per_step / elapsed_time_from_t1
+
+        log_dict_interval = {"Type": "Eval",
+                             "Step": i,
+                             "Train Loss": train_loss,
+                             "Val Loss": val_loss,
+                             "LR": lr,
+                             "Norm": norm_item,
+                             "Secs Elapsed":elapsed_time_from_t1,
+                             "Tokens Per Sec": tokens_per_sec}
+        with open(cfg.log_file_path, "a") as f:
+            f.write(json.dumps(log_dict_interval) + '\n')
+
         print(f"step {i}; train loss {train_loss}; val loss {val_loss}; lr {lr}; norm item {norm_item}",flush=True)
         save_state_dict(raw,adamw,cfg,i,train_loss,val_loss,cfg.checkpoint_path)
-
-total = sum(p.sum().item() for p in raw.parameters())
-print(f"rank: {rank}, param total: {total}")
 
 if is_ddp:
     destroy_process_group()
@@ -100,8 +135,7 @@ elapsed_time = t2 - t1
 if is_main:
     print(f"elapsed time: {elapsed_time}")
 
-    tokens_per_step = cfg.batch_size * cfg.max_seq_len * world_size
-    tokens_processed = cfg.max_steps * tokens_per_step
+    tokens_processed = (cfg.max_steps - start_step) * tokens_per_step
     tokens_per_sec = tokens_processed / elapsed_time
 
     print(f"tokens per step: {tokens_per_step}\n"

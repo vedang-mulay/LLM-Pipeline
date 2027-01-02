@@ -31,14 +31,14 @@ class Config:
 
     log_interval:int = 10
 
-    eval_interval:int = 10
+    eval_interval:int = 25
 
     n_experts: int = 8
     moe: bool = False
     top_k_moe: int = 2
     aux_loss_weight: float = 0.01
     weight_decay: float = 0.1
-    checkpoint_path: str = "checkpoint.pt"
+    
 
     training_data_path: str = "laptop_data_encoded.bin"
     val_data_path: str = "laptop_data_encoded_val.bin"
@@ -47,8 +47,12 @@ class Config:
     use_compile: bool = False
     use_fused_optimizer: bool = False
 
+    checkpoint_path: str = "checkpoint_resume_test_1.pt"
+    checkpoint_resume: str = None
+
 def get_test_cfg():
-    cfg = Config(max_steps=50,d=128,n_layers=2,max_seq_len=64,batch_size=8)
+    cfg = Config(max_steps=50,d=128,n_layers=2,max_seq_len=64,batch_size=8,
+                 checkpoint_resume=None)
     return cfg
 
 def get_laptop_cfg():
